@@ -10,5 +10,7 @@ public class ResultDTO implements Serializable {
 
     private String taskStatus;
 
+    private Integer statusCode;
+
     private String respJson;
 }

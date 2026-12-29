@@ -1,39 +1,29 @@
 package com.sixestates.example;
 
 import com.sixestates.Idp;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
 import com.sixestates.http.IdpRestClient;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.config.SocketConfig;
 
 public class CustomHTTPClientExample {
-    public static final String TOKEN = "XXXXXXX";
-    public static final String FILE_NAME = "acount_statement_mandiri.pdf";
-    public static final String FILE_PATH = "/home//lay/Documents/acount_statement_mandiri.pdf" ;
-    public static final String FILE_TYPE = "CBKS";
-    private static String customer = System.getenv("IDP_CUSTOMER");
-    private static String customerParam = System.getenv("IDP_CUSTOMERPARAM");
+    public static void main(String[] ignored) {
+        String clientId = ExampleCredentials.clientId(null);
+        String clientSecret = ExampleCredentials.clientSecret(null);
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
 
-    public static void main(String[] args) {
-        Idp.init(TOKEN);
-        // Custom http client conf
-        final int CONNECTION_TIMEOUT = 100000;
-        final int SOCKET_TIMEOUT = 305000;
-        final int DEFAULT_CONNECTION_REQUEST_TIMEOUT = 300000; // 请求超时: 30秒
-
-        RequestConfig requestConfig = RequestConfig
-                .custom()
-                .setConnectTimeout(CONNECTION_TIMEOUT)
-                .setSocketTimeout(SOCKET_TIMEOUT)
-            .setConnectionRequestTimeout(DEFAULT_CONNECTION_REQUEST_TIMEOUT) // 请求超时
-            .build();
-
-        SocketConfig socketConfig = SocketConfig
-                .custom()
-                .setSoTimeout(SOCKET_TIMEOUT)
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setConnectTimeout(10_000)
+                .setConnectionRequestTimeout(30_000)
+                .setSocketTimeout(60_000)
                 .build();
+        SocketConfig socketConfig = SocketConfig.custom().setSoTimeout(60_000).build();
+        Idp.setRestClient(new IdpRestClient(oauthDTO.getData().getValue(), requestConfig, socketConfig));
 
-        IdpRestClient idpRestClient = new IdpRestClient(customer,customerParam,TOKEN, false, requestConfig, socketConfig);
-        Idp.setRestClient(idpRestClient);
-        // Do submit or request result
+        ExampleRun run = new ExampleRun();
+        QuotaExample.run(run);
+        run.finish();
     }
 }

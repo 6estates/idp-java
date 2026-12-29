@@ -104,13 +104,6 @@ public class ExtractSubmitter {
         fileInfoMap.put("file", fileInfos);
         request.setFileInfoMap(fileInfoMap);
         request.addPostParam("fileType", taskInfo.getFileType());
-        if(taskInfo.getCustomer() != null) {
-            request.addPostParam("customer", taskInfo.getCustomer());
-        }
-
-        if(taskInfo.getCustomerParam() != null) {
-            request.addPostParam("customerParam", taskInfo.getCustomerParam());
-        }
 
         if(taskInfo.getCallback() != null) {
             request.addPostParam("callback", taskInfo.getCallback());

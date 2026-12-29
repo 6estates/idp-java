@@ -5,10 +5,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class CallBackSocketServer {
-    private HttpServer httpServer;
+    private final HttpServer httpServer;
+    private final ExecutorService executor = Executors.newFixedThreadPool(10);
     private ConcurrentHashMap<String, String> jsonStrMap;
     private ConcurrentHashMap<String, byte[]> fileBytesMap;
 
@@ -31,7 +33,7 @@ public class CallBackSocketServer {
     public void asynStartServer() {
         CallBackHttpHandler callBackHttpHandler = new CallBackHttpHandler(this.jsonStrMap, this.fileBytesMap);
         httpServer.createContext("/", callBackHttpHandler);
-        httpServer.setExecutor(Executors.newFixedThreadPool(10));
+        httpServer.setExecutor(executor);
         httpServer.start();
     }
 
@@ -43,7 +45,7 @@ public class CallBackSocketServer {
     public void asynStartServer(String path) {
         CallBackHttpHandler callBackHttpHandler = new CallBackHttpHandler(this.jsonStrMap, this.fileBytesMap);
         httpServer.createContext(path, callBackHttpHandler);
-        httpServer.setExecutor(Executors.newFixedThreadPool(10));
+        httpServer.setExecutor(executor);
         httpServer.start();
     }
 
@@ -52,6 +54,11 @@ public class CallBackSocketServer {
      */
     public void stopServer() {
         httpServer.stop(0);
+        executor.shutdownNow();
+    }
+
+    public int getPort() {
+        return httpServer.getAddress().getPort();
     }
 
     public ConcurrentHashMap<String, String>  getJsonStrMap() {return jsonStrMap;}

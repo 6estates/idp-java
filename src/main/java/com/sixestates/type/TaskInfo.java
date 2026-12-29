@@ -27,10 +27,6 @@ public class TaskInfo implements Serializable {
 
     private String fileType;
 
-    private String customer;
-
-    private String customerParam;
-
     private String callback;
 
     private int callbackMode;

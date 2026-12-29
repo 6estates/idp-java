@@ -1,6 +1,5 @@
 package com.sixestates.example;
 /*
-import com.sixestates.utils.FileStoreUtils;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.http.ResponseEntity;
@@ -12,8 +11,8 @@ import java.io.*;
 @SpringBootApplication
 public class CallBackSpringApplication {
 
-    public static void main(String[] args) {
-        SpringApplication.run(CallBackSpringApplication.class, args);
+    public static void main(String[] ignored) {
+        SpringApplication.run(CallBackSpringApplication.class);
     }
 
     @Controller
@@ -37,13 +36,11 @@ public class CallBackSpringApplication {
                 System.out.println("Callback body: " + jsonStr);
 
                 // Receive the file bytes
-                //FileStoreUtils.localFileSystemStore("/home/Documents/", file.getOriginalFilename(), file.getBytes());
                 System.out.println("Callback fileName: " + file.getOriginalFilename());
-                Bytes[] fileBytes = file.getBytes());
                 return ResponseEntity.ok(200);
                 } catch (IOException e) {
                     e.printStackTrace();
-                    return ResponseEntity.ok(500);
+                    return ResponseEntity.internalServerError().build();
                 }
         }
     }

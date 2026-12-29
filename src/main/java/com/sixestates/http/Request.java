@@ -21,8 +21,7 @@ public class Request {
     private InputStream inputStream;
     private Map<String, List<FileInfo>> fileInfoMap;
     private boolean isSubmit = false;
-    private boolean isOauth = true;
-    private  String token;
+    private String authorization;
     private HttpEntity httpEntity;
 
     /**
@@ -58,8 +57,8 @@ public class Request {
         return this.inputStream;
     }
 
-    public String getToken() {
-        return this.token;
+    public String getAuthorization() {
+        return this.authorization;
     }
 
     public HttpEntity getHttpEntity() {
@@ -74,10 +73,6 @@ public class Request {
         return this.isSubmit;
     }
 
-    public boolean getIsOauth() {
-        return this.isOauth;
-    }
-
     public void setIsSubmit(boolean isSubmit) {
         this.isSubmit = isSubmit;
     }
@@ -90,13 +85,8 @@ public class Request {
         this.fileInfoMap = fileInfoMap;
     }
 
-    public void setAuth(final String token, final boolean isOauth) {
-        this.token = token;
-        this.isOauth = isOauth;
-    }
-
-    public boolean requiresAuthentication() {
-        return token != null ;
+    public void setAuthorization(final String authorization) {
+        this.authorization = authorization;
     }
 
     /**
