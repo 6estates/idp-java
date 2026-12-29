@@ -13,7 +13,7 @@ import java.net.URI;
  */
 public class Idp {
 
-    public static final String VERSION = "8.0.8";
+    public static final String VERSION = "8.2.11";
     public static final String JAVA_VERSION = Runtime.version().toString();
 
     private static final String DEFAULT_IDP_HOST = "https://idp-sea.6estates.com";

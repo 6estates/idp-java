@@ -27,14 +27,14 @@ Use the following dependency in your project to grab via Maven:
    <dependency>
       <groupId>com.sixestates</groupId>
       <artifactId>idp-sdk</artifactId>
-      <version>8.2.9</version>
+      <version>8.2.11</version>
       <scope>compile</scope>
   </dependency>
 ```
 
-### Obtaining the latest Jar. 
+### Obtaining the JAR
 
-Please download the jars from [latest version](https://github.com/6estates/idp-java/releases).
+Building this version produces `target/idp-sdk-8.2.11.jar`. Published releases are listed on [GitHub Releases](https://github.com/6estates/idp-java/releases).
 
 ### Building from source code 
 
