@@ -14,9 +14,12 @@ public class AllApisExample {
     private static final String HITL_APPLICATION_ID = null;
 
     public static void main(String[] ignored) {
+        // Set the two base URLs for your deployment before requesting OAuth authorization.
+        String idpHost = null;   // Default: https://idp-sea.6estates.com
+        String oauthHost = null; // Default: https://oauth-sea.6estates.com
         String clientId = ExampleCredentials.clientId(null);
         String clientSecret = ExampleCredentials.clientSecret(null);
-        run(clientId, clientSecret, null, null, FILE_PATH, HITL_APPLICATION_ID);
+        run(clientId, clientSecret, idpHost, oauthHost, FILE_PATH, HITL_APPLICATION_ID);
     }
 
     public static void run(String clientId, String clientSecret) {

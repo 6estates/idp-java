@@ -9,14 +9,7 @@ The documentation for the 6Estates IDP API can be found [here][apidocs].
 
 ### Supported Java Versions
 
-This library supports the following Java implementations:
-
-* OpenJDK 8
-* OpenJDK 11
-* OracleJDK 8
-* OracleJDK 11
-
-For Java 8 support, use idp-sdk major version 8.X.X.
+This SDK requires Java 11 or later.
 ## Installation
 
 ### Adding idp-java with Maven.
@@ -27,14 +20,14 @@ Use the following dependency in your project to grab via Maven:
    <dependency>
       <groupId>com.sixestates</groupId>
       <artifactId>idp-sdk</artifactId>
-      <version>8.2.11</version>
+      <version>8.2.12</version>
       <scope>compile</scope>
   </dependency>
 ```
 
 ### Obtaining the JAR
 
-Building this version produces `target/idp-sdk-8.2.11.jar`. Published releases are listed on [GitHub Releases](https://github.com/6estates/idp-java/releases).
+Building this version produces `target/idp-sdk-8.2.12.jar`. Published releases are listed on [GitHub Releases](https://github.com/6estates/idp-java/releases).
 
 ### Building from source code 
 
@@ -75,10 +68,63 @@ Idp.setHosts("https://idp.example.com", "https://oauth.example.com");
 ```
 
 Use `Idp.setIdpHost` or `Idp.setOauthHost` to change one host independently.
-Passing `null` or a blank value restores that service's default. The SDK appends
-`/customer` for IDP endpoints and `/api/token` for OAuth. An explicit endpoint URL
+Passing `null` or a blank value restores that service's default. The examples
+declare both hosts before fetching OAuth authorization. The SDK removes trailing
+slashes from each base URL before appending `/customer` for IDP endpoints or
+`/api/token` for OAuth. An explicit endpoint URL
 set through a method such as `setSubmitUrl` or `setOauthSafeUrl` takes precedence
 until cleared with `null`.
+
+### Submit a document for extraction
+
+In your application, set your OAuth credentials, the input file, and its
+document type. For example, use `CBKS` for a bank statement. The submission
+returns an application ID in `data` for later result queries.
+
+```java
+import com.sixestates.Idp;
+import com.sixestates.rest.v1.ExtractSubmitter;
+import com.sixestates.type.FileInfo;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.type.TaskDTO;
+import com.sixestates.type.TaskInfo;
+import com.sixestates.utils.OauthUtils;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+public class ExtractQuickstart {
+    public static void main(String[] ignored) throws IOException {
+        String idpHost = null;   // Default: https://idp-sea.6estates.com
+        String oauthHost = null; // Default: https://oauth-sea.6estates.com
+        Idp.setHosts(idpHost, oauthHost);
+
+        String clientId = "YOUR_CLIENT_ID";
+        String clientSecret = "YOUR_CLIENT_SECRET";
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+
+        Path file = Path.of("bank-statement.pdf");
+        try (InputStream input = Files.newInputStream(file)) {
+            TaskInfo request = TaskInfo.builder()
+                    .fileInfos(List.of(new FileInfo(file.getFileName().toString(), input)))
+                    .fileType("CBKS")
+                    .hitl(false)
+                    .build();
+
+            TaskDTO response = ExtractSubmitter.submit(request);
+            String applicationId = response.getData();
+            if (response.getStatus() != 200 || applicationId == null || applicationId.isBlank()) {
+                throw new IllegalStateException("Extraction submit failed: " + response.getMessage());
+            }
+            System.out.println("applicationId: " + applicationId);
+        }
+    }
+}
+```
 
 ### Run all API examples
 

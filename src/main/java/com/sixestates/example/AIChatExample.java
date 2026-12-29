@@ -10,6 +10,11 @@ public class AIChatExample {
     static final String DEFAULT_MODEL = "model_6e_ext_v5_6_l";
 
     public static void main(String[] ignored) {
+        // Set the two base URLs for your deployment before requesting OAuth authorization.
+        String idpHost = null;   // Default: https://idp-sea.6estates.com
+        String oauthHost = null; // Default: https://oauth-sea.6estates.com
+        Idp.setHosts(idpHost, oauthHost);
+
         String clientId = ExampleCredentials.clientId(null);
         String clientSecret = ExampleCredentials.clientSecret(null);
         OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
