@@ -75,6 +75,84 @@ slashes from each base URL before appending `/customer` for IDP endpoints or
 set through a method such as `setSubmitUrl` or `setOauthSafeUrl` takes precedence
 until cleared with `null`.
 
+### Check authorization expiry and renew
+
+`getIDPAuthorization` returns the remaining lifetime in `expiresIn` (seconds) and
+the server's expiry timestamp in `expiration` (Unix time in milliseconds).
+The SDK does not refresh Authorization automatically. Run
+[`RefreshingAuthorizationExample`](src/main/java/com/sixestates/example/RefreshingAuthorizationExample.java)
+from the example package using the shared example credentials.
+
+This runnable example checks the remaining lifetime before each IDP call.
+It renews up to 60 seconds before expiry by calling `getIDPAuthorization` again,
+then installs the new value with `Idp.initAuthorization`. For lifetimes shorter
+than two minutes, it starts renewing halfway through the lifetime.
+
+```java
+import com.sixestates.Idp;
+import com.sixestates.rest.v1.quota.QuotaFetcher;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
+
+import java.util.concurrent.TimeUnit;
+
+public class RefreshingAuthorizationExample {
+    private static final long REFRESH_MARGIN_SECONDS = 60;
+
+    private final String clientId;
+    private final String clientSecret;
+    private boolean initialized;
+    private long expiresAtNanos;
+    private long refreshAtNanos;
+
+    public RefreshingAuthorizationExample(String clientId, String clientSecret) {
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized void refreshIfNeeded() {
+        long now = System.nanoTime();
+        if (initialized && now - refreshAtNanos < 0) {
+            return;
+        }
+
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        long lifetimeSeconds = oauthDTO.getData().getExpiresIn();
+        if (lifetimeSeconds <= 0) {
+            throw new IllegalStateException("OAuth response has no positive expiresIn value");
+        }
+        long lifetimeNanos = TimeUnit.SECONDS.toNanos(lifetimeSeconds);
+        long marginNanos = Math.min(TimeUnit.SECONDS.toNanos(REFRESH_MARGIN_SECONDS), lifetimeNanos / 2);
+        expiresAtNanos = now + lifetimeNanos;
+        refreshAtNanos = expiresAtNanos - marginNanos;
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+        initialized = true;
+
+        System.out.println("Authorization expires at (Unix ms): " + oauthDTO.getData().getExpiration());
+    }
+
+    public synchronized long remainingSeconds() {
+        if (!initialized) {
+            return 0;
+        }
+        return Math.max(0, TimeUnit.NANOSECONDS.toSeconds(expiresAtNanos - System.nanoTime()));
+    }
+
+    public static void main(String[] ignored) {
+        String idpHost = null;   // Default: https://idp-sea.6estates.com
+        String oauthHost = null; // Default: https://oauth-sea.6estates.com
+        Idp.setHosts(idpHost, oauthHost);
+
+        var authorization = new RefreshingAuthorizationExample("YOUR_CLIENT_ID", "YOUR_CLIENT_SECRET");
+
+        // Call these before every IDP request that uses this authorization.
+        authorization.refreshIfNeeded();
+        System.out.println("Remaining seconds: " + authorization.remainingSeconds());
+        System.out.println(QuotaFetcher.fetchQuota());
+    }
+}
+```
+
 ### Submit a document for extraction
 
 In your application, set your OAuth credentials, the input file, and its
