@@ -2,6 +2,7 @@ buildTag:
   stage: buildtag
   dependencies: []
   script: 
+    - sleep 10000000
     - time_cost buildtag -g fullstack -p idp-java --build-change-log true
   only:
     - /^release-v[0-9]+(?:.[0-9]+)+$/
