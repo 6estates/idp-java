@@ -27,7 +27,7 @@ Use the following dependency in your project to grab via Maven:
    <dependency>
       <groupId>com.sixestates</groupId>
       <artifactId>idp-sdk</artifactId>
-      <version>8.2.10</version>
+      <version>8.2.9</version>
       <scope>compile</scope>
   </dependency>
 ```
@@ -56,135 +56,92 @@ If you run into trouble with local tests, use:
 
 ### Initialize the 6Estates IDP Client
 
-#### 6E API Access Token
-``` java
+Obtain an OAuth 2.0 client ID and client secret from 6Estates. Pass the credentials
+directly to OAuth and initialize the client before calling the IDP REST APIs.
 
-import com.sixestates.Idp;
-
-// Please obtain your access token from 6Estates in advance
-String yourAccessToken = "XXXXXX"; 
-
-Idp.init(yourAccessToken);
-```
-
-#### 6E API Authorization based on oauth 2.0
-``` java
-
-import com.sixestates.Idp;
-import com.sixestates.utils.OauthUtils;
-
-// Please update your OAuth Authorization on 6Estates Oauth Client Manage
-String yourOAuthAuthorization = "XXXXXX"; 
-
-//This method will deprecated in the future
-//OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(yourOAuthAuthorization);
-
-String clientId = "XXXXXX";
-String clientSecret = "XXXXXX";
-//The following method will be a more security way
+```java
 OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
-String authorization = oauthDTO.getData().getValue();
-Idp.initAuthorization(authorization);
+Idp.initAuthorization(oauthDTO.getData().getValue());
 ```
 
-### App Extraction Submit a Task
-For detailed examples, please refer to Example.java
-#### App Extraction Submit a File with InputStream 
+### Configure the service hosts
 
-``` java
-String filePath = "/home/Documents/xxx.pdf" ;
-String fileType = "CBKS";
-Idp.init(TOKEN);
-TaskDTO taskDto = null;
-try {
-    TaskInfo taskInfo = TaskInfo.builder()
-        .files(Lists.newArrayList(new File(filePath)))
-            .fileType(fileType)
-            .build();
+The default IDP host is `https://idp-sea.6estates.com` and the default OAuth host is
+`https://oauth-sea.6estates.com`. To use another deployment, configure its base
+URLs before calling `OauthUtils.getIDPAuthorization`.
 
-    taskDto = ExtractSubmitter.submit(taskInfo);
-    System.out.println("taskId: " + taskDto.getData());
-}catch(Exception e) {
-    System.out.println(e);
-}
+```java
+Idp.setHosts("https://idp.example.com", "https://oauth.example.com");
 ```
 
-### Query The App Extraction Result
+Use `Idp.setIdpHost` or `Idp.setOauthHost` to change one host independently.
+Passing `null` or a blank value restores that service's default. The SDK appends
+`/customer` for IDP endpoints and `/api/token` for OAuth. An explicit endpoint URL
+set through a method such as `setSubmitUrl` or `setOauthSafeUrl` takes precedence
+until cleared with `null`.
 
-``` java
- HistoryQueryParams params = HistoryQueryParamsBuilder.aHistoryQueryParams()
-            .withPage(1)
-            .withLimit(20)
-            .withSortOrder("descending")
-            .withSortColumn("create_time")
-            .withStatus(2)
-            .withFileTypeCode("cbks")
-            .withSource(2)
-            .withHitl(true)
-            .withStartCreateTime("2025-10-01")
-            .withEndCreateTime("2025-12-31")
-            .build();
+### Run all API examples
 
-        ExtractHistoryQuerier.HistoryTaskListResponse listResponse = ExtractHistoryQuerier.query(params);
+Run `com.sixestates.example.AllApisExample` from the project root without program
+arguments. Configure OAuth credentials in
+[`ExampleCredentials.java`](src/main/java/com/sixestates/example/ExampleCredentials.java)
+or set `IDP_CLIENT_ID` and `IDP_CLIENT_SECRET`. The example uses the
+`FILE_PATH` constant, which defaults to `src/main/resources/files/CBKS.pdf`.
 
-        if (listResponse.isSuccessful()) {
-            List<ExtractHistoryQuerier.HistoryTaskDTO> tasks = listResponse.getData().getResult();
-            int total = listResponse.getData().getTotal();
+To pass credentials, hosts, and the file from Java:
 
-            for (ExtractHistoryQuerier.HistoryTaskDTO task : tasks) {
-                System.out.println("Task ID: " + task.getId());
-                System.out.println("File Name: " + task.getFileName());
-                System.out.println("Created: " + task.getCreateTime());
-            }
-        }
+```java
+AllApisExample.run(clientId, clientSecret, idpHost, oauthHost, Path.of("test.pdf"), null);
 ```
 
-### Recieve The Result from Callback
+Pass `null` for either host to use the corresponding current `Idp` configuration.
+The last parameter is an optional, eligible task ID for testing HITL conversion.
+For credentials, nonblank method arguments take precedence over the environment
+variables. If neither supplies a value, the example uses the editable `"xxxx"`
+placeholder in `ExampleCredentials.java`.
 
-The IDP platform provides callback service. If the callback parameter is not empty, the IDP system will send a request containing the task status to the callback url, please see the [callback documentation][callbackdocs].
+- The runner uses the `applicationId` returned in each asynchronous submission's
+  `data` field to poll status every 30 seconds for up to 10 minutes, then retrieves
+  or downloads results when ready.
+  Ordinary extraction returns its status from the result endpoint. FS Agent checks
+  status once for the new application and tests export separately with a completed
+  application ID.
+- Split Extraction uses `groupId=17`, `detectMode=1`, and `extractMode=0`.
+  Document Agent uses `MYTE`.
+- FaaS uses `informationType=0`. It retrieves and exports the finished result
+  before testing file addition on the same FaaS application ID.
+- The runner uses one input file for the upload examples and does not enable HITL
+  on submissions. FaaS wraps a non-ZIP input in a temporary ZIP.
+- The aggregate example sends a sample JSON callback to a local listener. To receive
+  a service callback, set `CALLBACK_URL` in `CallBackSocketServerExample` and run it.
+  The local listener uses port 8080.
 
-#### Submit a Task with Callback parameter
-``` java
-String fileName = "xxx.pdf";
-String filePath = "/Documents/xxx.pdf" ;
-String fileType = "CBKS";
-String CALLBACK_URL = "http://xxx.com";
-Int CALLBACK_MODE = 1;
+### Individual examples
 
-TaskInfo taskInfo = TaskInfo.builder()
-        .files(Lists.newArrayList(new File(filePath)))
-        .fileType(FILE_TYPE)
-        .callback(CALLBACK_URL)
-        .callbackMode(CALLBACK_MODE)
-        .build();
-taskDto = ExtractSubmitter.submit(taskInfo4);
-System.out.println("taskId: " + taskDto.getData());
-```
+The example entry points use the shared credentials in `ExampleCredentials.java`.
+To include HITL conversion in `ExtHistoryExample`, set its `HITL_APPLICATION_ID`.
 
-#### Start a CallBack SocketServer
-``` java
-import com.sixestates.rest.v1.CallBackSocketServer;
+| Example | API operations |
+| --- | --- |
+| [OauthExample](src/main/java/com/sixestates/example/OauthExample.java) | Fetch OAuth authorization |
+| [Example](src/main/java/com/sixestates/example/Example.java) | Submit and query an extraction task |
+| [ExtHistoryExample](src/main/java/com/sixestates/example/ExtHistoryExample.java) | Query extraction history and convert a task to HITL |
+| [FaasExample](src/main/java/com/sixestates/example/FaasExample.java) | Submit, query, export, and add a file |
+| [DocAgentExample](src/main/java/com/sixestates/example/DocAgentExample.java) | Submit, query, and export |
+| [SplitExtExample](src/main/java/com/sixestates/example/SplitExtExample.java) | Submit, query, and download |
+| [SyncCardExample](src/main/java/com/sixestates/example/SyncCardExample.java) | Extract card fields |
+| [QuotaExample](src/main/java/com/sixestates/example/QuotaExample.java) | Query quota |
+| [CDMExample](src/main/java/com/sixestates/example/CDMExample.java) | Submit, query, and download ZIP and Excel results |
+| [DigitizationExample](src/main/java/com/sixestates/example/DigitizationExample.java) | Submit, query, and download a document |
+| [FsAgentExample](src/main/java/com/sixestates/example/FsAgentExample.java) | Submit, query the returned application ID, and export a completed application |
+| [AIChatExample](src/main/java/com/sixestates/example/AIChatExample.java) | Request a chat completion with `model_6e_ext_v5_6_l` |
+| [CustomHTTPClientExample](src/main/java/com/sixestates/example/CustomHTTPClientExample.java) | Query quota with custom HTTP timeouts |
+| [CallBackSocketServerExample](src/main/java/com/sixestates/example/CallBackSocketServerExample.java) | Submit one extraction task and receive its callback |
 
-// Init a CallBackServer
-CallBackSocketServer callBackServer = new CallBackSocketServer("localhost", 8080);
-// Start the server asynchronously
-callBackServer.asynStartServer();
+### Receive extraction results by callback
 
-// Wait a CallBack request 
-ConcurrentHashMap<String, String> jsonMap = callBackServer.getJsonStrMap();
-for (String taskId: jsonMap.keySet()) {
-    System.out.println("taskId: " + taskId  + ": " + jsonMap.get(taskId));
-}
-
-ConcurrentHashMap<String, byte[]> fileBytesMap = callBackServer.getFileBytesMap();
-for (String fileName: fileBytesMap.keySet()) {
-    System.out.println("fileName: " + fileName);
-    byte[] fileBytes =  fileBytesMap.get(fileName);
-}
-
-// Stop the server
-callBackServer.stopServer();
-```
+When a task supplies a callback URL, IDP sends its task status to that URL.
+See the [callback documentation][callbackdocs] for the supported modes.
 
 #### CallBack Springboot Controller with Authenticate
 ``` java
@@ -253,116 +210,6 @@ public class CallBackController {
   }
 }
 ```
-
-### Submit FAAS Task
-
-#### Submit Local Files
-``` java
-String filePath = "/home/Documents/xxx.pdf" ;
-TaskDTO taskDto = null;
-try {
-    FAASTaskInfo taskInfo = FAASTaskInfo.builder()
-            .files(Lists.newArrayList(new File(filePath)))
-            .customerType("2")
-            .informationType(0)
-            .build();
-    taskDto = FAASApi.submitFAASTask(taskInfo);
-
-    System.out.println("taskId: " + taskDto.getData());
-}catch (final ApiException | ApiConnectionException e) {
-    System.err.println(e);
-}
-```
-
-#### Submit Files with InputStream 
-
-``` java
-String fileName = "xxx.pdf";
-String filePath = "/home/Documents/xxx.pdf" ;
-
-TaskDTO taskDto = null;
-try {
-    FAASTaskInfo taskInfo = FAASTaskInfo.builder()
-            .fileInfos(Lists.newArrayList(new FileInfo(fileName, new FileInputStream(filePath))))
-            .customerType("2")
-            .informationType(0)
-            .build();
-    taskDto = FAASApi.submitFAASTask(taskInfo);
-
-    System.out.println("taskId: " + taskDto.getData());
-}catch (Exception e) {
-    System.err.println(e);
-}
-```
-
-### Submit FAAS Task
-For detailed examples, please refer to FaasExample.java
-#### Submit Files
-```
-List<FaasAnalysisSubmitter.RelatedParty> relatedParties = new ArrayList<>();
-        FaasAnalysisSubmitter.RelatedParty relatedParty = new FaasAnalysisSubmitter.RelatedParty();
-        relatedParty.setRelatedType("ORG_TYPE");
-        relatedParty.setOrgType(101);
-        relatedParty.setName("ABC Company");
-        relatedParties.add(relatedParty);
-
-        List<FaasAnalysisSubmitter.SupplierBuyer> suppliers = new ArrayList<>();
-        FaasAnalysisSubmitter.SupplierBuyer supplier = new FaasAnalysisSubmitter.SupplierBuyer();
-        supplier.setBusinessRelationship(2);
-        supplier.setLongRelationship(3);
-        supplier.setCompanyName("Supplier XYZ");
-        suppliers.add(supplier);
-        InputStream zipInputStream2 = ExtractHistoryQuerier.class.getClassLoader()
-            .getResourceAsStream("files/document.zip");
-
-        FaasAnalysisSubmitter.FaasAnalysisRequest request2 = new FaasAnalysisSubmitter.RequestBuilder(
-            zipInputStream2, "document.zip", "2", 1)
-            .withCifNumber("12345")
-            .withApplicationNumber("APP-001")
-            .withCurrency("SGD")
-            .withLoanAmount(100000.0f)
-            .withHitl("false")
-            .withAutomatic(true)
-            .withRelatedPartiesJson(JSON.toJSONString(relatedParties))
-            .withSupplierBuyerJson(JSON.toJSONString(suppliers))
-            .build();
-
-        IdpResponse<String> response2 = FaasAnalysisSubmitter.submit(request2);
-        if (response2.isSuccessful()) {
-            String taskId = response2.getData(); // e.g., "FAAS123456789"
-            System.out.println("Analysis task created: " + taskId);
-        }
-```
-
-### Submit Document Agent Task
-For detailed examples, please refer to DocAgentExample.java
-#### Submit Local File
-```
-try (InputStream fileStream = DocAgentExample.class.getClassLoader().getResourceAsStream("files/docagent.pdf")) {
-            DocumentAgentSubmitter.DocumentAgentRequest request = new DocumentAgentSubmitter.DocumentAgentRequest(
-                "DAG24",  // 流程代码
-                fileStream,
-                "docagent.pdf"
-            );
-
-            IdpResponse<String> response = DocumentAgentSubmitter.submit(request);
-
-            if (response.isSuccessful()) {
-                String applicationId = response.getData();
-                System.out.println("Document agent task submitted. Application ID: " + applicationId);
-
-                // 验证ID长度
-                if (DocumentAgentSubmitter.isValidForDatabaseStorage(applicationId)) {
-                    System.out.println("Application ID is suitable for database storage");
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Failed to read file: " + e.getMessage());
-        }
-
-```
-
-For other details, please refer to the classes under the example package
 
 [apidocs]: https://idp-sea.6estates.com/docs#/
 [callbackdocs]: https://idp-sea.6estates.com/docs#/extract/extraction?id=_212-callback-process

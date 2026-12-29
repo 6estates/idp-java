@@ -1,68 +1,81 @@
 package com.sixestates.rest.v1;
 
+import com.alibaba.fastjson.JSONException;
 import com.alibaba.fastjson.JSONObject;
 import com.sixestates.Idp;
 import com.sixestates.exception.ApiConnectionException;
 import com.sixestates.exception.ApiException;
-import com.sixestates.exception.RestException;
-import com.sixestates.http.*;
+import com.sixestates.http.HttpMethod;
+import com.sixestates.http.IdpRestClient;
+import com.sixestates.http.Request;
+import com.sixestates.http.Response;
 import com.sixestates.type.ResultDTO;
 import org.apache.http.HttpHeaders;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.http.entity.ContentType;
 
 public class ResultExtractor {
-    private static final Logger logger = LoggerFactory.getLogger(ResultExtractor.class);
+
     private ResultExtractor() {}
 
     /**
-     * Execute a request using default client by taskId.
-     *
-     * @param taskId The taskId of a submitted task
-     * @return Response json string
+     * @deprecated Use {@link #extractResultByApplicationId(String)}.
      */
-    public static ResultDTO extractResultByTaskid(final String taskId) {
-        if(taskId == null) {
-            throw new ApiException("taskId can not be null");
-        }
-
-        return run(Idp.getRestClient(), taskId);
+    @Deprecated
+    public static ResultDTO extractResultByTaskid(final String applicationId) {
+        return extractResultByApplicationId(applicationId);
     }
 
     /**
-     * Execute a request using default client by taskId.
-     *
-     * @param client HttpClient object
-     * @return resultDto response dto
+     * Query the extraction result for the application ID returned by submission.
      */
-    private static ResultDTO run(final IdpRestClient client, String taskId) {
-        Request request = new Request(
-                HttpMethod.GET,
-                Idp.getExtractUrl() + taskId
-        );
-        request.addHeaderParam(HttpHeaders.ACCEPT, "*/*");
+    public static ResultDTO extractResultByApplicationId(final String applicationId) {
+        if (applicationId == null || applicationId.isBlank()) {
+            throw new ApiException("applicationId must not be blank");
+        }
+
+        IdpRestClient client = Idp.getRestClient();
+        String url = Idp.getExtractUrl().replaceFirst("/+$", "");
+        Request request = new Request(HttpMethod.POST, url);
+        request.addHeaderParam(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.getMimeType());
+        request.addPostParam("applicationId", applicationId);
         Response response = client.request(request);
-
         if (response == null) {
-            throw new ApiConnectionException("Message creation failed: Unable to connect to server");
-        } else if (!IdpRestClient.SUCCESS.test(response.getStatusCode())) {
-            RestException restException = RestException.fromJson(response.getStream(), client.getObjectMapper());
-            if (restException == null) {
-                throw new ApiException("Server Error, no content");
-            }
-            throw new ApiException(restException);
+            throw new ApiConnectionException("Extraction result query failed: Unable to connect to server");
         }
 
-        String respJson = response.getContent();
-        String taskStatus = JSONObject.parseObject(respJson).getJSONObject("data").getString("taskStatus");
-        ResultDTO resultDto = ResultDTO.builder().taskStatus(taskStatus).respJson(respJson).build();
-        if(taskStatus.equals("Init") || taskStatus.equals("Doing")) {
-            logger.debug("TaskId " + taskId + ": " + taskStatus + ", please request again after 30 seconds");
-            return resultDto;
-        } else if(taskStatus.equals("Fail")) {
-            throw new ApiException("TaskId " + taskId + ": " + taskStatus + ", please contact us to resolve the problem");
+        String body = response.getContent();
+        JSONObject result;
+        try {
+            result = JSONObject.parseObject(body);
+        } catch (JSONException e) {
+            throw new ApiException("Extraction result query returned invalid JSON (HTTP "
+                    + response.getStatusCode() + ")", e);
         }
-        logger.debug("TaskId " + taskId + ": " + taskStatus);
-        return resultDto;
+        if (result == null) {
+            throw new ApiException("Extraction result query returned an empty response (HTTP "
+                    + response.getStatusCode() + ")");
+        }
+
+        Integer apiStatus = result.getInteger("status");
+        if (!IdpRestClient.SUCCESS.test(response.getStatusCode()) || (apiStatus != null && apiStatus != 200)) {
+            throw new ApiException("Extraction result query failed (HTTP " + response.getStatusCode()
+                    + ", API status " + apiStatus + ", error " + result.getInteger("errorCode")
+                    + "): " + result.getString("message"));
+        }
+
+        JSONObject data = result.getJSONObject("data");
+        if (data == null) {
+            throw new ApiException("Extraction result response did not contain data for application " + applicationId);
+        }
+        Integer statusCode = data.getInteger("statusCode");
+        String taskStatus = data.getString("taskStatus");
+        if (statusCode != null ? statusCode == 0 || statusCode == 4 || statusCode == 6
+                : "Fail".equalsIgnoreCase(taskStatus) || "Invalid".equalsIgnoreCase(taskStatus)
+                        || "Unreadable".equalsIgnoreCase(taskStatus)) {
+            throw new ApiException("Extraction task " + applicationId + " failed (status "
+                    + statusCode + "): " + data.getString("status"));
+        }
+
+        return ResultDTO.builder().taskStatus(taskStatus).statusCode(statusCode).respJson(body).build();
     }
 }

@@ -1,80 +1,53 @@
 package com.sixestates.example;
 
 import com.sixestates.Idp;
-import com.sixestates.http.Response;
+import com.sixestates.exception.IdpException;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
 import com.sixestates.rest.v1.fsagent.FsAgentApi;
-import com.sixestates.type.IdpResponse;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
-
-import static com.sixestates.example.Example.TOKEN;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class FsAgentExample {
+    private static final Path FILE_PATH = Path.of("src/main/resources/files/CBKS.pdf");
+    private static final String EXPORT_APPLICATION_ID = "FSA243746127483005725";
 
-    public static void main(String[] args) throws IOException {
-        Idp.init(TOKEN);
-
-        // 1. 提交任务
-//        String appId = testSubmit();
-
-        // 2. 查询详细状态
-        String applicationId = "FSA206616458606682274";
-//        testQueryStatus(applicationId);
-
-        // 3. 导出结果
-        testExport(applicationId);
+    public static void main(String[] ignored) {
+        String clientId = ExampleCredentials.clientId(null);
+        String clientSecret = ExampleCredentials.clientSecret(null);
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+        ExampleRun run = new ExampleRun();
+        run(run, FILE_PATH);
+        run.finish();
     }
 
-    public static String testSubmit() throws IOException {
-        try (InputStream is = FsAgentExample.class.getClassLoader().getResourceAsStream("files/CBKS.pdf")) {
-            FsAgentApi.FsAgentRequest request = new FsAgentApi.FsAgentRequest(is, "CBKS.pdf");
-//            request.setHitl(true); // 开启 HITL
-
-            IdpResponse<String> response = FsAgentApi.submit(request);
-            if (response.isSuccessful()) {
-                System.out.println("FS Agent Task Submitted: " + response.getData());
-                return response.getData();
+    static void run(ExampleRun run, Path file) {
+        String submittedApplicationId = run.call("FS Agent submit", () -> {
+            try (InputStream input = Files.newInputStream(file)) {
+                var request = new FsAgentApi.FsAgentRequest(input, file.getFileName().toString());
+                request.setHitl(false);
+                return ExampleRun.data(FsAgentApi.submit(request));
             }
-        }
-        return null;
-    }
-
-    public static void testQueryStatus(String applicationId) {
-        IdpResponse<FsAgentApi.FsAgentStatus> response = FsAgentApi.queryStatus(applicationId);
-        if (response.isSuccessful()) {
-            FsAgentApi.FsAgentStatus data = response.getData();
-            System.out.println("Status Name: " + data.getStatus());
-            System.out.println("Status Code: " + data.getStatusCode());
-
-            if (data.getStatusCode() == 11) {
-                System.out.println("Task complete, ready to export.");
-            } else if (data.getStatusCode() == -1) {
-                System.err.println("Task failed: " + data.getErrorMsg());
-            }
-        }
-    }
-
-    public static void testExport(String applicationId) {
-        String savePath = System.getProperty("user.home") + "/Downloads/fs_agent_result.xlsx";
-
-        try {
-            Response response = FsAgentApi.downloadResult(applicationId);
-            File file = new File(savePath);
-            try (InputStream is = response.getStream();
-                 FileOutputStream fos = new FileOutputStream(file)) {
-
-                byte[] buffer = new byte[8192];
-                int bytesRead;
-                while ((bytesRead = is.read(buffer)) != -1) {
-                    fos.write(buffer, 0, bytesRead);
+        });
+        run.call("FS Agent status", () -> {
+            String applicationId = ExampleRun.requireApplicationId(submittedApplicationId);
+            try {
+                var task = ExampleRun.data(FsAgentApi.queryStatus(applicationId));
+                Integer statusCode = task.getStatusCode();
+                if (statusCode == null) {
+                    throw new IllegalStateException("The status response did not include statusCode");
                 }
-                System.out.println("FS Agent result saved: " + file.getAbsolutePath());
+                return "applicationId=" + applicationId + ", statusCode=" + statusCode
+                        + ", taskStatus=" + task.getStatus();
+            } catch (IdpException | IllegalStateException exception) {
+                throw new IllegalStateException("applicationId=" + applicationId + ": "
+                        + exception.getMessage(), exception);
             }
-        } catch (Exception e) {
-            System.err.println("Export error: " + e.getMessage());
-        }
+        });
+        run.call("FS Agent export", () -> "applicationId=" + EXPORT_APPLICATION_ID + ", "
+                + ExampleRun.downloadedBytes(FsAgentApi.downloadResult(EXPORT_APPLICATION_ID)) + " bytes");
     }
 }

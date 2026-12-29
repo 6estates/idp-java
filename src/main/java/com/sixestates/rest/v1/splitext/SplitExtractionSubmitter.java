@@ -70,7 +70,12 @@ public class SplitExtractionSubmitter {
         builder.addBinaryBody("file", request.getInputStream(), ContentType.MULTIPART_FORM_DATA, extractionRequest.getFileName());
         builder.addTextBody("fileName", extractionRequest.getFileName());
 
-        builder.addTextBody("groupId", String.valueOf(extractionRequest.getGroupId()));
+        String detectGroupCode = extractionRequest.getDetectGroupCode();
+        if (detectGroupCode != null && !detectGroupCode.isBlank()) {
+            builder.addTextBody("detectGroupCode", detectGroupCode.strip());
+        } else if (extractionRequest.getGroupId() != null) {
+            builder.addTextBody("groupId", String.valueOf(extractionRequest.getGroupId()));
+        }
 
         if (extractionRequest.getLang() != null && !extractionRequest.getLang().isEmpty()) {
             builder.addTextBody("lang", extractionRequest.getLang());
@@ -83,6 +88,12 @@ public class SplitExtractionSubmitter {
         if (extractionRequest.getExtractMode() != null) {
             builder.addTextBody("extractMode", String.valueOf(extractionRequest.getExtractMode()));
         }
+        if (extractionRequest.getReqFrom() != null) {
+            builder.addTextBody("reqFrom", String.valueOf(extractionRequest.getReqFrom()));
+        }
+        if (extractionRequest.getDetectMode() != null) {
+            builder.addTextBody("detectMode", String.valueOf(extractionRequest.getDetectMode()));
+        }
         request.setHttpEntity(builder.build());
     }
 
@@ -92,7 +103,10 @@ public class SplitExtractionSubmitter {
         private String lang;
         private Boolean hitl;
         private Integer extractMode;
+        private Integer reqFrom;
+        private Integer detectMode;
         private Integer groupId;
+        private String detectGroupCode;
 
         public SplitExtractionRequest() {}
 
@@ -141,6 +155,30 @@ public class SplitExtractionSubmitter {
 
         public void setExtractMode(Integer extractMode) {
             this.extractMode = extractMode;
+        }
+
+        public Integer getReqFrom() {
+            return reqFrom;
+        }
+
+        public void setReqFrom(Integer reqFrom) {
+            this.reqFrom = reqFrom;
+        }
+
+        public Integer getDetectMode() {
+            return detectMode;
+        }
+
+        public void setDetectMode(Integer detectMode) {
+            this.detectMode = detectMode;
+        }
+
+        public String getDetectGroupCode() {
+            return detectGroupCode;
+        }
+
+        public void setDetectGroupCode(String detectGroupCode) {
+            this.detectGroupCode = detectGroupCode;
         }
 
         public Integer getGroupId() {

@@ -4,6 +4,8 @@ package com.sixestates;
 import com.sixestates.exception.AuthenticationException;
 import com.sixestates.http.IdpRestClient;
 
+import java.net.URI;
+
 
 
 /**
@@ -12,138 +14,183 @@ import com.sixestates.http.IdpRestClient;
 public class Idp {
 
     public static final String VERSION = "8.0.8";
-    public static final String JAVA_VERSION = System.getProperty("java.version");
+    public static final String JAVA_VERSION = Runtime.version().toString();
 
-    private static String customer = System.getenv("IDP_CUSTOMER");
-    private static String customerParam = System.getenv("IDP_CUSTOMERPARAM");
-    private static String token; // customer used if this is null
-    private static String authorization; //oauth2.0 authorization token
-    private static boolean isOauth; //oauth2.0 authorization token
-//    private static String host = "https://idp.6estates.com/customer";
-    private static String host = "https://idp-sea.6estates.com/customer";
-    private static String submitUrl = host + "/extraction/fields/async";
-    private static String historyListUrl = host + "/extraction/history/list";
-    private static String toHitlUrl = host + "/extraction/task/to_hitl";
-    private static String extractUrl = host + "/extraction/field/async/result/";
-    private static String oauthUrl = "https://oauth-sea.6estates.com/oauth/token?grant_type=client_bind";
-    private static String oauthSafeUrl = "https://oauth-sea.6estates.com/api/token";
-    private static String lang = System.getenv("IDP_LANG");
-    private static volatile IdpRestClient restClient;
-    private static String faasAnalysisUrl = host + "/extraction/faas/analysis";
+    private static final String DEFAULT_IDP_HOST = "https://idp-sea.6estates.com";
+    private static final String DEFAULT_OAUTH_HOST = "https://oauth-sea.6estates.com";
 
-    private static String faasAnalysisStatusUrl = host + "/extraction/faas/analysis/status";
+    private static String authorization;
+    private static String idpHost = DEFAULT_IDP_HOST;
+    private static String oauthHost = DEFAULT_OAUTH_HOST;
+    private static String submitUrl;
+    private static String toHitlUrl;
+    private static String extractUrl;
+    private static String oauthSafeUrl;
+    private static String lang;
+    private static IdpRestClient restClient;
+    private static String faasAnalysisUrl;
 
-    private static String faasAnalysisExportUrl = host + "/extraction/faas/analysis/export";
-    private static String faasAnalysisResultUrl = host + "/extraction/faas/analysis/result/";
-    private static String faasAnalysisAdditionUrl = host + "/extraction/faas/analysis/addition";
-    private static String splitExtractionUrl = host + "/extraction/split/ext/fields/async";
-    private static String cDMSubmitUrl = host + "/extraction/cross_document_match/analysis";
-    private static String cDMStatusUrl = host + "/extraction/cross_document_match/status";
-    private static String cDMExportZipUrl = host + "/extraction/cross_document_match/export/zip";
-    private static String cDMExportExcelUrl = host + "/extraction/cross_document_match/export/excel";
+    private static String faasAnalysisStatusUrl;
 
-    private static String digitizationUrl = host + "/extraction/digitization";
-    private static String digitizationStatusUrl = host + "/extraction/digitization/status";
-    private static String digitizationExportUrl = host + "/extraction/digitization/export";
+    private static String faasAnalysisExportUrl;
+    private static String faasAnalysisResultUrl;
+    private static String faasAnalysisAdditionUrl;
+    private static String splitExtractionUrl;
 
-    private static String fsAgentSubmitUrl = host + "/extraction/fs_agent/analysis";
-    private static String fsAgentStatusUrl = host + "/extraction/fs_agent/analysis/status";
-    private static String fsAgentExportUrl = host + "/extraction/fs_agent/analysis/export";
+    private static String cDMSubmitUrl;
+    private static String cDMStatusUrl;
+    private static String cDMExportZipUrl;
+    private static String cDMExportExcelUrl;
 
-    private static String splitExtractionStatusUrl = host + "/extraction/split/ext/status";
+    private static String digitizationUrl;
+    private static String digitizationStatusUrl;
+    private static String digitizationExportUrl;
 
-    private static String splitExtractionDownloadUrl = host + "/extraction/split/ext/download/zip";
+    private static String fsAgentSubmitUrl;
+    private static String fsAgentStatusUrl;
+    private static String fsAgentExportUrl;
 
-    private static String quotaUrl = host + "/extraction/quota";
+    private static String splitExtractionStatusUrl;
 
-    private static String documentAgentAnalysisUrl = host + "/extraction/doc_agent/analysis";
+    private static String splitExtractionDownloadUrl;
 
-    private static String documentAgentStatusUrl = host + "/extraction/doc_agent/status";
+    private static String quotaUrl;
 
-    private static String documentAgentExportUrl = host + "/extraction/doc_agent/analysis/export";
+    private static String documentAgentAnalysisUrl;
 
-    private static String syncCardExtractionUrl = host + "/extraction/fields/sync/cards";
-    private static String aiChatUrl = host + "/extraction/ai/chat";
+    private static String documentAgentStatusUrl;
+
+    private static String documentAgentExportUrl;
+
+    private static String syncCardExtractionUrl;
 
     private Idp() {}
 
-    public static String getFsAgentSubmitUrl() {
-        return fsAgentSubmitUrl;
+    /**
+     * Configure the IDP and OAuth base URLs before requesting OAuth authorization.
+     * A null or blank value selects the default for that service.
+     */
+    public static synchronized void setHosts(final String idpHost, final String oauthHost) {
+        String resolvedIdpHost = resolveHost(idpHost, DEFAULT_IDP_HOST);
+        String resolvedOauthHost = resolveHost(oauthHost, DEFAULT_OAUTH_HOST);
+        Idp.idpHost = resolvedIdpHost;
+        Idp.oauthHost = resolvedOauthHost;
     }
 
-    public static void setFsAgentSubmitUrl(String fsAgentSubmitUrl) {
+    /** Set the IDP base URL, or pass null or blank to restore its default. */
+    public static synchronized void setIdpHost(final String idpHost) {
+        Idp.idpHost = resolveHost(idpHost, DEFAULT_IDP_HOST);
+    }
+
+    public static synchronized String getIdpHost() {
+        return idpHost;
+    }
+
+    /** Set the OAuth base URL, or pass null or blank to restore its default. */
+    public static synchronized void setOauthHost(final String oauthHost) {
+        Idp.oauthHost = resolveHost(oauthHost, DEFAULT_OAUTH_HOST);
+    }
+
+    public static synchronized String getOauthHost() {
+        return oauthHost;
+    }
+
+    private static String resolveHost(final String host, final String defaultHost) {
+        if (host == null || host.isBlank()) {
+            return defaultHost;
+        }
+
+        String baseUrl = host.strip().replaceFirst("/+$", "");
+        URI uri = URI.create(baseUrl);
+        String scheme = uri.getScheme();
+        if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                || uri.getRawFragment() != null || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
+            throw new IllegalArgumentException("Expected an absolute HTTP(S) base URL without credentials, query, or fragment");
+        }
+        return baseUrl;
+    }
+
+    private static String idpUrl(final String override, final String path) {
+        return override != null ? override : idpHost + "/customer" + path;
+    }
+
+    public static synchronized String getFsAgentSubmitUrl() {
+        return idpUrl(fsAgentSubmitUrl, "/extraction/fs_agent/analysis");
+    }
+
+    public static synchronized void setFsAgentSubmitUrl(String fsAgentSubmitUrl) {
         Idp.fsAgentSubmitUrl = fsAgentSubmitUrl;
     }
 
-    public static String getFsAgentStatusUrl() {
-        return fsAgentStatusUrl;
+    public static synchronized String getFsAgentStatusUrl() {
+        return idpUrl(fsAgentStatusUrl, "/extraction/fs_agent/analysis/status");
     }
 
-    public static void setFsAgentStatusUrl(String fsAgentStatusUrl) {
+    public static synchronized void setFsAgentStatusUrl(String fsAgentStatusUrl) {
         Idp.fsAgentStatusUrl = fsAgentStatusUrl;
     }
 
-    public static String getFsAgentExportUrl() {
-        return fsAgentExportUrl;
+    public static synchronized String getFsAgentExportUrl() {
+        return idpUrl(fsAgentExportUrl, "/extraction/fs_agent/analysis/export");
     }
 
-    public static void setFsAgentExportUrl(String fsAgentExportUrl) {
+    public static synchronized void setFsAgentExportUrl(String fsAgentExportUrl) {
         Idp.fsAgentExportUrl = fsAgentExportUrl;
     }
 
-    public static String getcDMStatusUrl() {
-        return cDMStatusUrl;
+    public static synchronized String getcDMStatusUrl() {
+        return idpUrl(cDMStatusUrl, "/extraction/cross_document_match/status");
     }
 
-    public static String getDigitizationUrl() {
-        return digitizationUrl;
+    public static synchronized String getDigitizationUrl() {
+        return idpUrl(digitizationUrl, "/extraction/digitization");
     }
 
-    public static void setDigitizationUrl(String digitizationUrl) {
+    public static synchronized void setDigitizationUrl(String digitizationUrl) {
         Idp.digitizationUrl = digitizationUrl;
     }
 
-    public static String getDigitizationStatusUrl() {
-        return digitizationStatusUrl;
+    public static synchronized String getDigitizationStatusUrl() {
+        return idpUrl(digitizationStatusUrl, "/extraction/digitization/status");
     }
 
-    public static void setDigitizationStatusUrl(String digitizationStatusUrl) {
+    public static synchronized void setDigitizationStatusUrl(String digitizationStatusUrl) {
         Idp.digitizationStatusUrl = digitizationStatusUrl;
     }
 
-    public static String getDigitizationExportUrl() {
-        return digitizationExportUrl;
+    public static synchronized String getDigitizationExportUrl() {
+        return idpUrl(digitizationExportUrl, "/extraction/digitization/export");
     }
 
-    public static void setDigitizationExportUrl(String digitizationExportUrl) {
+    public static synchronized void setDigitizationExportUrl(String digitizationExportUrl) {
         Idp.digitizationExportUrl = digitizationExportUrl;
     }
 
-    public static void setcDMStatusUrl(String cDMStatusUrl) {
+    public static synchronized void setcDMStatusUrl(String cDMStatusUrl) {
         Idp.cDMStatusUrl = cDMStatusUrl;
     }
 
-    public static String getcDMExportZipUrl() {
-        return cDMExportZipUrl;
+    public static synchronized String getcDMExportZipUrl() {
+        return idpUrl(cDMExportZipUrl, "/extraction/cross_document_match/export/zip");
     }
 
-    public static void setcDMExportZipUrl(String cDMExportZipUrl) {
+    public static synchronized void setcDMExportZipUrl(String cDMExportZipUrl) {
         Idp.cDMExportZipUrl = cDMExportZipUrl;
     }
 
-    public static String getcDMExportExcelUrl() {
-        return cDMExportExcelUrl;
+    public static synchronized String getcDMExportExcelUrl() {
+        return idpUrl(cDMExportExcelUrl, "/extraction/cross_document_match/export/excel");
     }
 
-    public static void setcDMExportExcelUrl(String cDMExportExcelUrl) {
+    public static synchronized void setcDMExportExcelUrl(String cDMExportExcelUrl) {
         Idp.cDMExportExcelUrl = cDMExportExcelUrl;
     }
 
-    public static String getcDMSubmitUrl() {
-        return cDMSubmitUrl;
+    public static synchronized String getcDMSubmitUrl() {
+        return idpUrl(cDMSubmitUrl, "/extraction/cross_document_match/analysis");
     }
 
-    public static void setcDMSubmitUrl(String cDMSubmitUrl) {
+    public static synchronized void setcDMSubmitUrl(String cDMSubmitUrl) {
         Idp.cDMSubmitUrl = cDMSubmitUrl;
     }
 
@@ -152,7 +199,7 @@ public class Idp {
     }
 
     public static synchronized String getSyncCardExtractionUrl() {
-        return syncCardExtractionUrl;
+        return idpUrl(syncCardExtractionUrl, "/extraction/fields/sync/cards");
     }
 
     public static synchronized void setDocumentAgentExportUrl(final String documentAgentExportUrl) {
@@ -160,7 +207,7 @@ public class Idp {
     }
 
     public static synchronized String getDocumentAgentExportUrl() {
-        return documentAgentExportUrl;
+        return idpUrl(documentAgentExportUrl, "/extraction/doc_agent/analysis/export");
     }
 
     public static synchronized void setDocumentAgentStatusUrl(final String documentAgentStatusUrl) {
@@ -168,7 +215,7 @@ public class Idp {
     }
 
     public static synchronized String getDocumentAgentStatusUrl() {
-        return documentAgentStatusUrl;
+        return idpUrl(documentAgentStatusUrl, "/extraction/doc_agent/status");
     }
 
     public static synchronized void setDocumentAgentAnalysisUrl(final String documentAgentAnalysisUrl) {
@@ -176,7 +223,7 @@ public class Idp {
     }
 
     public static synchronized String getDocumentAgentAnalysisUrl() {
-        return documentAgentAnalysisUrl;
+        return idpUrl(documentAgentAnalysisUrl, "/extraction/doc_agent/analysis");
     }
 
     public static synchronized void setQuotaUrl(final String quotaUrl) {
@@ -184,7 +231,7 @@ public class Idp {
     }
 
     public static synchronized String getQuotaUrl() {
-        return quotaUrl;
+        return idpUrl(quotaUrl, "/extraction/quota");
     }
 
     public static synchronized void setSplitExtractionDownloadUrl(final String splitExtractionDownloadUrl) {
@@ -192,7 +239,7 @@ public class Idp {
     }
 
     public static synchronized String getSplitExtractionDownloadUrl() {
-        return splitExtractionDownloadUrl;
+        return idpUrl(splitExtractionDownloadUrl, "/extraction/split/ext/download/zip");
     }
 
     public static synchronized void setSplitExtractionStatusUrl(final String splitExtractionStatusUrl) {
@@ -200,7 +247,7 @@ public class Idp {
     }
 
     public static synchronized String getSplitExtractionStatusUrl() {
-        return splitExtractionStatusUrl;
+        return idpUrl(splitExtractionStatusUrl, "/extraction/split/ext/status");
     }
 
     public static synchronized void setSplitExtractionUrl(final String splitExtractionUrl) {
@@ -208,7 +255,7 @@ public class Idp {
     }
 
     public static synchronized String getSplitExtractionUrl() {
-        return splitExtractionUrl;
+        return idpUrl(splitExtractionUrl, "/extraction/split/ext/fields/async");
     }
 
     public static synchronized void setFaasAnalysisAdditionUrl(final String faasAnalysisAdditionUrl) {
@@ -216,7 +263,7 @@ public class Idp {
     }
 
     public static synchronized String getFaasAnalysisAdditionUrl() {
-        return faasAnalysisAdditionUrl;
+        return idpUrl(faasAnalysisAdditionUrl, "/extraction/faas/analysis/addition");
     }
 
     public static synchronized void setFaasAnalysisResultUrl(final String faasAnalysisResultUrl) {
@@ -224,7 +271,7 @@ public class Idp {
     }
 
     public static synchronized String getFaasAnalysisResultUrl() {
-        return faasAnalysisResultUrl;
+        return idpUrl(faasAnalysisResultUrl, "/extraction/faas/analysis/result/");
     }
 
     public static synchronized void setFaasAnalysisExportUrl(final String faasAnalysisExportUrl) {
@@ -232,7 +279,7 @@ public class Idp {
     }
 
     public static synchronized String getFaasAnalysisExportUrl() {
-        return faasAnalysisExportUrl;
+        return idpUrl(faasAnalysisExportUrl, "/extraction/faas/analysis/export");
     }
 
     public static synchronized void setFaasAnalysisStatusUrl(final String faasAnalysisStatusUrl) {
@@ -240,7 +287,7 @@ public class Idp {
     }
 
     public static synchronized String getFaasAnalysisStatusUrl() {
-        return faasAnalysisStatusUrl;
+        return idpUrl(faasAnalysisStatusUrl, "/extraction/faas/analysis/status");
     }
 
     public static synchronized void setFaasAnalysisUrl(final String faasAnalysisUrl) {
@@ -248,7 +295,7 @@ public class Idp {
     }
 
     public static synchronized String getFaasAnalysisUrl() {
-        return faasAnalysisUrl;
+        return idpUrl(faasAnalysisUrl, "/extraction/faas/analysis");
     }
 
     public static synchronized void setToHitlUrl(final String toHitlUrl) {
@@ -256,115 +303,34 @@ public class Idp {
     }
 
     public static synchronized String getToHitlUrl() {
-        return toHitlUrl;
+        return idpUrl(toHitlUrl, "/extraction/task/to_hitl");
     }
 
     /**
-     * Initialize the Idp environment.
+     * Initialize the Idp environment with an OAuth 2.0 Authorization header value.
      *
-     * @param customer   account to use
-     * @param customerParam   auth token for the account
-     * @param token account sid to use
+     * @param authorization Authorization value returned by OauthUtils.getIDPAuthorization
      */
-    public static synchronized void init(final String customer, final String customerParam, final String token) {
-        Idp.setCustomer(customer);
-        Idp.setCustomerParam(customerParam);
-        Idp.setToken(token);
-    }
-
-    /**
-     * Initialize the Idp environment.
-     *
-
-     * @param token account sid to use
-     */
-    public static synchronized void init( final String token) {
-        Idp.setToken(token);
-        Idp.isOauth = false;
-    }
-
-    /**
-     * Initialize the Idp environment.
-     *
-
-     * @param authorization account sid to use
-     */
-    public static synchronized void initAuthorization( final String authorization) {
+    public static synchronized void initAuthorization(final String authorization) {
         Idp.setAuthorization(authorization);
-        Idp.isOauth = true;
-    }
-
-
-    /**
-     * Set the customer.
-     *
-     * @param customer account to use
-     * @throws AuthenticationException if customer is null
-     */
-    public static synchronized void setCustomer(final String customer) {
-        if (customer == null) {
-            throw new AuthenticationException("customer can not be null");
-        }
-
-        if (!customer.equals(Idp.customer)) {
-            Idp.invalidate();
-        }
-
-        Idp.customer = customer;
     }
 
     /**
-     * Set the account sid.
+     * Set the OAuth 2.0 Authorization header value.
      *
-     * @param token account sid to use
-     * @throws AuthenticationException if account sid is null
-     */
-    public static synchronized void setToken(final String token) {
-        if (token == null) {
-            throw new AuthenticationException("Token can not be null");
-        }
-
-        if (!token.equals(Idp.token)) {
-            Idp.invalidate();
-        }
-
-        Idp.token = token;
-    }
-
-    /**
-     * Set the account sid.
-     *
-     * @param authorization account sid to use
-     * @throws AuthenticationException if account sid is null
+     * @param authorization Authorization value returned by OauthUtils.getIDPAuthorization
+     * @throws AuthenticationException if authorization is null or blank
      */
     public static synchronized void setAuthorization(final String authorization) {
-        if (authorization == null) {
-            throw new AuthenticationException("Authorization can not be null");
+        if (authorization == null || authorization.isBlank()) {
+            throw new AuthenticationException("Authorization must not be blank");
         }
 
         if (!authorization.equals(Idp.authorization)) {
-            Idp.invalidate();
+            Idp.restClient = null;
         }
 
         Idp.authorization = authorization;
-    }
-
-    /**
-     * Set the CustomerParam.
-     *
-     * @param customerParam to use
-     * @throws AuthenticationException if customerParam is null
-     */
-    public static synchronized void setCustomerParam(final String customerParam) {
-        if (customerParam == null) {
-            throw new AuthenticationException("customerParam can not be null");
-        }
-
-        if (!customerParam.equals(Idp.customerParam)) {
-            Idp.invalidate();
-        }
-
-        Idp.customerParam = customerParam;
     }
 
     /**
@@ -384,60 +350,34 @@ public class Idp {
         Idp.extractUrl = extractUrl;
     }
 
-    public static synchronized void setOauthUrl(final String oauthUrl) {
-        Idp.oauthUrl = oauthUrl;
-    }
+    public static synchronized String getSubmitUrl() {return idpUrl(submitUrl, "/extraction/fields/async");}
 
-    public static synchronized String getToken() {return token;}
-
-    public static synchronized String getSubmitUrl() {return submitUrl;}
-
-    public static synchronized String getExtractUrl() {return extractUrl;}
-
-    public static synchronized String getOauthUrl() {return oauthUrl;}
+    public static synchronized String getExtractUrl() {return idpUrl(extractUrl, "/extraction/field/async/result");}
 
     public static synchronized String getOauthSafeUrl() {
-        return oauthSafeUrl;
+        return oauthSafeUrl != null ? oauthSafeUrl : oauthHost + "/api/token";
     }
 
     public static synchronized void setOauthSafeUrl(String oauthSafeUrl) {
         Idp.oauthSafeUrl = oauthSafeUrl;
     }
 
-    public static synchronized String getCustomer() {return customer;}
-
-    public static synchronized String getCustomerParam() {return customerParam;}
-
 
     /**
-     * Returns (and initializes if not initialized) the Idp Rest Client.
+     * Returns (and initializes if needed) the Idp REST client.
      *
-     * @return the Idp Rest Client
-     * @throws AuthenticationException if initialization required and either token or authToken is null
+     * @return the Idp REST client
+     * @throws AuthenticationException if OAuth authorization has not been initialized
      */
-    public static IdpRestClient getRestClient() {
+    public static synchronized IdpRestClient getRestClient() {
         if (Idp.restClient == null) {
-            synchronized (Idp.class) {
-                if (Idp.restClient == null) {
-                    Idp.restClient = buildRestClient();
-                }
+            if (Idp.authorization == null) {
+                throw new AuthenticationException("Call Idp.initAuthorization before using the IDP API");
             }
+            Idp.restClient = new IdpRestClient(Idp.authorization);
         }
 
         return Idp.restClient;
-    }
-
-    private static IdpRestClient buildRestClient() {
-        if (Idp.token == null && Idp.authorization == null) {
-            throw new AuthenticationException(
-                    "IdpRestClient was used before token and AuthToken were set, please call Idp.init() or Idp.initAuthorization."
-            );
-        }
-        if (!isOauth) {
-            return new IdpRestClient(customer, customerParam, token, false);
-        } else {
-            return new IdpRestClient(customer,customerParam,authorization, true);
-        }
     }
 
     /**
@@ -445,26 +385,15 @@ public class Idp {
      *
      * @param restClient rest client to use
      */
-    public static void setRestClient(final IdpRestClient restClient) {
-        synchronized (Idp.class) {
-            Idp.restClient = restClient;
-        }
+    public static synchronized void setRestClient(final IdpRestClient restClient) {
+        Idp.restClient = restClient;
     }
 
-
-    /**
-     * Invalidates the volatile state held in the Idp singleton.
-     */
-    private static void invalidate() {
-        Idp.restClient = null;
+    public static synchronized String getAIChatUrl() {
+        return idpHost + "/customer/extraction/ai/chat";
     }
 
-
-    public static String getHistoryListUrl() {
-        return historyListUrl;
-    }
-
-    public static String getAIChatUrl() {
-        return aiChatUrl;
+    public static synchronized String getHistoryListUrl() {
+        return idpHost + "/customer/extraction/history/list";
     }
 }

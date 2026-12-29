@@ -107,18 +107,6 @@ public class NetworkHttpClient extends HttpClient {
         RequestBuilder builder = RequestBuilder.create(method.toString())
             .setUri(request.constructURL().toString());
 
-        // 添加认证头
-        if (request.requiresAuthentication()) {
-            String token = request.getToken();
-            if (token != null && !token.isEmpty()) {
-                if (request.getIsOauth()) {
-                    builder.addHeader("Authorization", token);
-                } else {
-                    builder.addHeader("X-ACCESS-TOKEN", token);
-                }
-            }
-        }
-
         // 添加自定义请求头
         Map<String, List<String>> headerParams = request.getHeaderParams();
         if (headerParams != null) {
@@ -133,6 +121,11 @@ public class NetworkHttpClient extends HttpClient {
                     }
                 }
             }
+        }
+
+        if (request.getAuthorization() != null) {
+            builder.removeHeaders(HttpHeaders.AUTHORIZATION);
+            builder.addHeader(HttpHeaders.AUTHORIZATION, request.getAuthorization());
         }
 
         // 处理请求体
@@ -174,7 +167,7 @@ public class NetworkHttpClient extends HttpClient {
                 response.getStatusLine().getStatusCode(),
                 response.getAllHeaders()
             );
-        } catch (Throwable e) {
+        } catch (IOException e) {
             throw new ApiException("Request failed: " + e.getMessage(), e);
         } finally {
             // 确保响应被正确关闭
@@ -280,10 +273,8 @@ public class NetworkHttpClient extends HttpClient {
             httpPost.setEntity(entity);
         }
 
-        if(request.getIsOauth()) {
-            httpPost.addHeader("Authorization", request.getToken());
-        }else {
-            httpPost.addHeader("X-ACCESS-TOKEN", request.getToken());
+        if (request.getAuthorization() != null) {
+            httpPost.setHeader(HttpHeaders.AUTHORIZATION, request.getAuthorization());
         }
 
         HttpResponse response = null;

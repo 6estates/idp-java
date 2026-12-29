@@ -1,51 +1,34 @@
 package com.sixestates.example;
 
 import com.sixestates.Idp;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
 import com.sixestates.rest.v1.SyncCardExtractor;
-import com.sixestates.type.IdpResponse;
 
-import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import static com.sixestates.example.Example.TOKEN;
-
-/**
- * @author yec
- * @description
- * @Data 2026/1/2
- */
 public class SyncCardExample {
+    private static final Path FILE_PATH = Path.of("src/main/resources/files/sync_card.pdf");
 
-    public static void main(String[] args) {
-        Idp.init(TOKEN);
-        test();
+    public static void main(String[] ignored) {
+        String clientId = ExampleCredentials.clientId(null);
+        String clientSecret = ExampleCredentials.clientSecret(null);
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+        ExampleRun run = new ExampleRun();
+        run(run, FILE_PATH, "NPWP");
+        run.finish();
     }
 
-
-    public static void test() {
-        // 示例1：基本用法
-        try (InputStream fileStream =  SyncCardExample.class.getClassLoader()
-            .getResourceAsStream("files/sync_card.pdf")) {
-            SyncCardExtractor.CardExtractionRequest request = new SyncCardExtractor.CardExtractionRequest(
-                fileStream,
-                "sync_card.pdf",
-                "NPWP"  // 卡片类型：NPWP
-            );
-
-            IdpResponse<SyncCardExtractor.CardExtractionResult> response = SyncCardExtractor.extract(request);
-
-            if (response.isSuccessful()) {
-                SyncCardExtractor.CardExtractionResult result = response.getData();
-
-                System.out.println("同步提取完成！");
-                System.out.println("文件: " + result.getTaskFileName());
-                System.out.println("卡片类型: " + result.getFileType());
-                System.out.println("应用ID: " + result.getApplicationId());
-                System.out.println("任务ID: " + result.getTaskId());
-                System.out.println("\n关键信息:");
+    static void run(ExampleRun run, Path file, String cardType) {
+        run.call("Sync card extract", () -> {
+            try (InputStream input = Files.newInputStream(file)) {
+                var request = new SyncCardExtractor.CardExtractionRequest(
+                        input, file.getFileName().toString(), cardType);
+                return ExampleRun.data(SyncCardExtractor.extract(request)).getApplicationId();
             }
-        } catch (IOException e) {
-            System.err.println("读取文件失败: " + e.getMessage());
-        }
+        });
     }
 }

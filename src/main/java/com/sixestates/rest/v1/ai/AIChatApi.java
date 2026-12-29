@@ -44,8 +44,21 @@ public class AIChatApi {
         if (response == null) {
             throw new ApiConnectionException("AI Chat request failed: Unable to connect to server");
         } else if (!IdpRestClient.SUCCESS.test(response.getStatusCode())) {
-            RestException restException = RestException.fromJson(response.getStream(), client.getObjectMapper());
-            throw new ApiException(restException != null ? restException.getMessage() : "Server Error");
+            int httpStatus = response.getStatusCode();
+            String message = "AI Chat request failed (HTTP " + httpStatus + ")";
+            RestException error;
+            try {
+                error = RestException.fromJson(response.getStream(), client.getObjectMapper());
+            } catch (ApiException | ApiConnectionException exception) {
+                throw new ApiException(message, null, null, httpStatus, exception);
+            }
+            if (error == null) {
+                throw new ApiException(message, null, null, httpStatus, null);
+            }
+            if (error.getMessage() != null && !error.getMessage().isBlank()) {
+                message += ": " + error.getMessage();
+            }
+            throw new ApiException(message, error.getCode(), error.getMoreInfo(), httpStatus, null);
         }
 
         return JSON.parseObject(response.getContent(), new TypeReference<IdpResponse<ChatCompletionResponse>>() {

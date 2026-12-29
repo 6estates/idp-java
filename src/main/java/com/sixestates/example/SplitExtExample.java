@@ -2,95 +2,82 @@ package com.sixestates.example;
 
 import com.sixestates.Idp;
 import com.sixestates.enums.SplitAndExtStatusEnum;
+import com.sixestates.exception.IdpException;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
 import com.sixestates.rest.v1.splitext.SplitExtractionDownloader;
 import com.sixestates.rest.v1.splitext.SplitExtractionStatusFetcher;
 import com.sixestates.rest.v1.splitext.SplitExtractionSubmitter;
-import com.sixestates.type.IdpResponse;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import static com.sixestates.example.Example.TOKEN;
-
-/**
- * @author yec
- * @description
- * @Data 2025/12/30
- */
 public class SplitExtExample {
+    private static final Path FILE_PATH = Path.of("src/main/resources/files/CBKS.pdf");
 
-    public static void main(String[] args) throws IOException {
-        Idp.init(TOKEN);
-//        testSubmit();
-//        testGetStatus();
-        testGetResult();
+    public static void main(String[] ignored) {
+        String clientId = ExampleCredentials.clientId(null);
+        String clientSecret = ExampleCredentials.clientSecret(null);
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+        ExampleRun run = new ExampleRun();
+        run(run, FILE_PATH, 17);
+        run.finish();
     }
 
-    public static void testGetResult() throws IOException {
-        String applicationId = "SE192007850447357447"; // 假设的32位ID
-        String homeDir = System.getProperty("user.home");
-        String filePath = homeDir + "/Downloads/split_result.zip";
-
-        try {
-            byte[] resultData = SplitExtractionDownloader.downloadResult(applicationId);
-            System.out.println("Downloaded " + resultData.length + " bytes");
-
-            // 保存到文件
-            File resultFile = new File(filePath);
-            try (FileOutputStream fos = new FileOutputStream(resultFile)) {
-                fos.write(resultData);
+    static void run(ExampleRun run, Path file, int groupId) {
+        String submittedApplicationId = run.call("Split extraction submit", () -> {
+            try (InputStream input = Files.newInputStream(file)) {
+                var request = new SplitExtractionSubmitter.SplitExtractionRequest(
+                        input, file.getFileName().toString(), groupId);
+                request.setReqFrom(1);
+                request.setHitl(false);
+                request.setExtractMode(0);
+                request.setDetectMode(1);
+                try {
+                    return ExampleRun.data(SplitExtractionSubmitter.submit(request));
+                } catch (IdpException | IllegalStateException e) {
+                    throw new IllegalStateException("groupId=" + groupId + ", detectMode="
+                            + request.getDetectMode() + ": " + e.getMessage(), e);
+                }
             }
-            System.out.println("Result saved to: " + resultFile.getAbsolutePath());
-        } catch (SplitExtractionDownloader.DownloadNotReadyException e) {
-            System.out.println("Task not ready for download: " + e.getMessage());
-            System.out.println("Current status must be 100 (Success)");
-        } catch (IOException e) {
-            System.err.println("Failed to save file: " + e.getMessage());
-        }
+        });
+        Integer status = run.call("Split extraction status", () -> {
+            String applicationId = ExampleRun.requireApplicationId(submittedApplicationId);
+            return ExampleRun.awaitStatus(applicationId, () -> {
+                int code;
+                try {
+                    code = ExampleRun.data(SplitExtractionStatusFetcher.fetchStatus(applicationId));
+                } catch (IdpException | IllegalStateException e) {
+                    throw new IllegalStateException("applicationId=" + applicationId + ": " + e.getMessage(), e);
+                }
+                if (code < 0) {
+                    String reason = failureReason(code);
+                    throw new IllegalStateException("applicationId=" + applicationId + ", status=" + code
+                            + " (" + reason + "). Check that the detection group supports the uploaded document.");
+                }
+                return code;
+            }, SplitAndExtStatusEnum.Success.getValue());
+        });
+        run.call("Split extraction download", () -> {
+            ExampleRun.requireReady(status, SplitAndExtStatusEnum.Success.getValue());
+            return SplitExtractionDownloader.downloadResult(
+                    ExampleRun.requireApplicationId(submittedApplicationId)).length + " bytes";
+        });
     }
 
-    public static void testGetStatus() {
-        String applicationId = "SE195013301023812907";
-
-// 示例1：使用枚举处理状态
-        try {
-            IdpResponse<Integer> response = SplitExtractionStatusFetcher.fetchStatus(applicationId);
-
-            if (response.isSuccessful()) {
-                Integer statusCode = response.getData();
-
-                // 转换为枚举
-                SplitAndExtStatusEnum statusEnum = SplitAndExtStatusEnum.convert(statusCode);
-
-                System.out.println("Status: " + statusEnum.name());
-                System.out.println("Message: " + statusEnum.getMsg());
-                System.out.println("Code String: " + statusEnum.codeStr);
-
-            }
-        } catch (Exception e) {
-            System.err.println("错误: " + e.getMessage());
-        }
-    }
-
-    public static void testSubmit() throws IOException {
-        // 示例1：基本用法
-        Integer groupId = 1;
-        try (InputStream pdfStream = SplitExtExample.class.getClassLoader().getResourceAsStream("files/CBKS.pdf")) {
-            SplitExtractionSubmitter.SplitExtractionRequest request = new SplitExtractionSubmitter.SplitExtractionRequest(pdfStream,
-                "CBKS.pdf", groupId  // 贸易单据组
-            );
-
-            IdpResponse<String> response = SplitExtractionSubmitter.submit(request);
-
-            if (response.isSuccessful()) {
-                String applicationId = response.getData();
-                System.out.println("Split extraction task submitted. Application ID: " + applicationId);
-                System.out.println("Application ID length: " + applicationId.length()); // 应至少32位
-            }
-        } catch (IOException e) {
-            System.err.println("Failed to read file: " + e.getMessage());
+    private static String failureReason(int status) {
+        switch (status) {
+            case -10:
+                return SplitAndExtStatusEnum.Extraction_Failed.getMsg();
+            case -20:
+                return SplitAndExtStatusEnum.Invalid.getMsg();
+            case -21:
+            case -12:
+                return SplitAndExtStatusEnum.Unreadable.getMsg();
+            default:
+                return "Split extraction failed";
         }
     }
 }

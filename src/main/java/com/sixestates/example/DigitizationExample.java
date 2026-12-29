@@ -1,79 +1,46 @@
 package com.sixestates.example;
 
 import com.sixestates.Idp;
-import com.sixestates.http.Response;
+import com.sixestates.type.OauthDTO;
+import com.sixestates.utils.OauthUtils;
 import com.sixestates.rest.v1.digitization.DigitizationApi;
 import com.sixestates.rest.v1.model.DigitizationResultRequest;
-import com.sixestates.type.IdpResponse;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
-
-import static com.sixestates.example.Example.TOKEN;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class DigitizationExample {
+    private static final Path FILE_PATH = Path.of("src/main/resources/files/CBKS.pdf");
 
-    public static void main(String[] args) throws IOException {
-        Idp.init(TOKEN);
-
-        // 1. 提交数字化任务
-//         String appId = testSubmit();
-
-        // 2. 查询状态
-        String applicationId = "DIG206610920363794594";
-//        testStatus(applicationId);
-
-        // 3. 下载 Word 结果
-        testDownloadWord(applicationId);
+    public static void main(String[] ignored) {
+        String clientId = ExampleCredentials.clientId(null);
+        String clientSecret = ExampleCredentials.clientSecret(null);
+        OauthDTO oauthDTO = OauthUtils.getIDPAuthorization(clientId, clientSecret);
+        Idp.initAuthorization(oauthDTO.getData().getValue());
+        ExampleRun run = new ExampleRun();
+        run(run, FILE_PATH);
+        run.finish();
     }
 
-    public static String testSubmit() throws IOException {
-        try (InputStream is = DigitizationExample.class.getClassLoader().getResourceAsStream("files/CBKS.pdf")) {
-            IdpResponse<String> response = DigitizationApi.submit(is, "CBKS.pdf");
-            if (response.isSuccessful()) {
-                System.out.println("Submitted! AppID: " + response.getData());
-                return response.getData();
+    static void run(ExampleRun run, Path file) {
+        String submittedApplicationId = run.call("Digitization submit", () -> {
+            try (InputStream input = Files.newInputStream(file)) {
+                return ExampleRun.data(DigitizationApi.submit(input, file.getFileName().toString()));
             }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return null;
-    }
-
-    public static void testStatus(String applicationId) {
-        IdpResponse<Integer> response = DigitizationApi.queryStatus(applicationId);
-        if (response.isSuccessful()) {
-            Integer status = response.getData();
-            // 0(Init), 10(On Process), 100(Finished), -10(Failed)
-            System.out.println("Digitization status: " + status);
-        }
-    }
-
-    public static void testDownloadWord(String applicationId) {
-        String savePath = System.getProperty("user.home") + "/Downloads/ocr_result.docx";
-
-        // 构造请求：Word类型(1)，字号10
-        DigitizationResultRequest requestParamer =
-            new DigitizationResultRequest(applicationId, 1);
-        requestParamer.setFontSize(10);
-
-        try {
-            Response response = DigitizationApi.downloadResult(requestParamer);
-            File file = new File(savePath);
-            try (InputStream is = response.getStream();
-                 FileOutputStream fos = new FileOutputStream(file)) {
-
-                byte[] buffer = new byte[8192];
-                int len;
-                while ((len = is.read(buffer)) != -1) {
-                    fos.write(buffer, 0, len);
-                }
-                System.out.println("Word file saved to: " + file.getAbsolutePath());
-            }
-        } catch (Exception e) {
-            System.err.println("Download failed: " + e.getMessage());
-        }
+        });
+        Integer status = run.call("Digitization status", () -> {
+            String applicationId = ExampleRun.requireApplicationId(submittedApplicationId);
+            return ExampleRun.awaitStatus(applicationId, () -> {
+                int code = ExampleRun.data(DigitizationApi.queryStatus(applicationId));
+                return ExampleRun.taskStatus(code, code < 0, "Digitization did not succeed");
+            }, 100);
+        });
+        run.call("Digitization export", () -> {
+            ExampleRun.requireReady(status, 100);
+            String applicationId = ExampleRun.requireApplicationId(submittedApplicationId);
+            var request = new DigitizationResultRequest(applicationId, 1);
+            return ExampleRun.downloadedBytes(DigitizationApi.downloadResult(request)) + " bytes";
+        });
     }
 }

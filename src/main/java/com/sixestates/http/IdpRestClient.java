@@ -2,6 +2,7 @@ package com.sixestates.http;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.sixestates.exception.AuthenticationException;
 
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.config.SocketConfig;
@@ -20,48 +21,38 @@ public class IdpRestClient {
     public static final Predicate<Integer> SUCCESS = i -> i != null && i >= 200 && i < 400;
 
     private final ObjectMapper objectMapper;
-    private final String customer;
-    private final String customerParam;
-    private final String token;
-    private final boolean isOauth;
+    private final String authorization;
     private final HttpClient httpClient;
     private static final Logger logger = LoggerFactory.getLogger(IdpRestClient.class);
 
     /**
-     * New a IdpRestClient.
+     * Create an IDP client with default HTTP settings.
      *
-     * @param customer Idp customer
-     * @param customerParam
-     * @param token Idp client token
-     * @param isOauth Idp client authorization
+     * @param authorization OAuth 2.0 Authorization header value
      */
-    public IdpRestClient(final String customer, final String customerParam, final String token, final boolean isOauth) {
-        this.customer = customer;
-        this.customerParam = customerParam;
-        this.token = token;
-        this.isOauth = isOauth;
-        this.objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
-        this.httpClient = new NetworkHttpClient();
+    public IdpRestClient(final String authorization) {
+        this(authorization, new NetworkHttpClient());
     }
 
     /**
-     * New a IdpRestClient.
+     * Create an IDP client with custom HTTP settings.
      *
-     * @param customer Idp customer
-     * @param customerParam
-     * @param token Idp client token
-     * @param requestConfig httpclient config
-     * @param socketConfig httpclient SocketConfig
+     * @param authorization OAuth 2.0 Authorization header value
+     * @param requestConfig HTTP request configuration
+     * @param socketConfig HTTP socket configuration
      */
-    public IdpRestClient(final String customer, final String customerParam, final String token, final boolean isOauth, final RequestConfig requestConfig, final SocketConfig socketConfig) {
-        this.customer = customer;
-        this.customerParam = customerParam;
-        this.token = token;
-        this.isOauth = isOauth;
+    public IdpRestClient(final String authorization, final RequestConfig requestConfig, final SocketConfig socketConfig) {
+        this(authorization, new NetworkHttpClient(requestConfig, socketConfig));
+    }
+
+    private IdpRestClient(final String authorization, final HttpClient httpClient) {
+        if (authorization == null || authorization.isBlank()) {
+            throw new AuthenticationException("Authorization must not be blank");
+        }
+        this.authorization = authorization;
         this.objectMapper = new ObjectMapper();
         objectMapper.registerModule(new JavaTimeModule());
-        this.httpClient = new NetworkHttpClient(requestConfig, socketConfig);
+        this.httpClient = httpClient;
     }
 
     /**
@@ -71,7 +62,7 @@ public class IdpRestClient {
      * @return Response object
      */
     public Response request(final Request request) {
-        request.setAuth(token, isOauth);
+        request.setAuthorization(authorization);
         logRequest(request);
         Response response = httpClient.reliableRequest(request);
 
@@ -85,18 +76,6 @@ public class IdpRestClient {
         }
 
         return response;
-    }
-
-    public String getToken() {
-        return token;
-    }
-
-    public String getCustomer() {
-        return customer;
-    }
-
-    public String getCustomerParam() {
-        return customerParam;
     }
 
     public ObjectMapper getObjectMapper() {

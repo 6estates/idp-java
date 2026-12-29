@@ -1,6 +1,8 @@
 package com.sixestates.rest.v1.fsagent;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONException;
+import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.TypeReference;
 import com.sixestates.Idp;
 import com.sixestates.exception.ApiConnectionException;
@@ -66,13 +68,34 @@ public class FsAgentApi {
         Request apiRequest = new Request(HttpMethod.POST, url);
         apiRequest.addHeaderParam(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.getMimeType());
         apiRequest.addPostParam("applicationId", applicationId);
-        apiRequest.addHeaderParam(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.getMimeType());
 
         Response response = Idp.getRestClient().request(apiRequest);
-        if (response == null || !IdpRestClient.SUCCESS.test(response.getStatusCode())) {
-            throw new ApiException("FS Agent Export failed");
+        if (response == null) {
+            throw new ApiConnectionException("FS Agent export failed: Unable to connect to server");
+        }
+        if (!IdpRestClient.SUCCESS.test(response.getStatusCode())) {
+            throw exportError(response);
         }
         return response;
+    }
+
+    private static ApiException exportError(Response response) {
+        int status = response.getStatusCode();
+        String message = "FS Agent export failed (HTTP " + status + ")";
+        JSONObject error;
+        try {
+            error = JSON.parseObject(response.getContent());
+        } catch (JSONException e) {
+            return new ApiException(message, null, null, status, e);
+        }
+        if (error == null) {
+            return new ApiException(message, null, null, status, null);
+        }
+        String detail = error.getString("message");
+        if (detail != null && !detail.isBlank()) {
+            message += ": " + detail;
+        }
+        return new ApiException(message, error.getInteger("errorCode"), null, status, null);
     }
 
     private static <T> T execute(IdpRestClient client, Request apiRequest, TypeReference<T> typeReference) {
