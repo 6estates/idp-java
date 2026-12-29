@@ -20,6 +20,7 @@ include:
     file: templates/.register-gitlab-ci.yml
   - local: .gitlab/ci/test.gitlab-ci.yml
   - local: .gitlab/ci/deploy.gitlab-ci.yml
+  - local: .gitlab/ci/buildtag.gitlab-ci.yml
   - project: infrastructure/gitlab-ci-functions
     ref: master
     file: templates/merge.gitlab-ci.yml
